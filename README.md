@@ -13,7 +13,7 @@ It's simple.
 
 # Options :
 
-Find the Quiz ID by the text of one of its questions by clicking on "Find by Q"
+Find the Quiz ID by the text of one of its questions by clicking on "Find by Q" or enter the name of the quiz
 
 Hightlight the answers
 
@@ -25,6 +25,6 @@ See the Game Pin you entered in the menu
 
 # Shortcuts :
 
-Urgence bouton (hide all) : Alt+P
+Panic bouton (hide all) : Alt+P
 
 Hide the menu : Alt+K 
