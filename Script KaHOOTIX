@@ -1,0 +1,1521 @@
+// ==UserScript==
+// @name         KaHOOTIX
+// @version      4.1.0
+// @description  Kahoot HUD laid out like Kahoot slots (no colors), always-on Highlight, FR/EN toggle, panic/restore.
+// @match        https://kahoot.it/*
+// @author       IX
+// @icon         blob:https://www.snapchat.com/3f08a538-647f-4460-a454-a21e3e783893
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    if (document.getElementById('kahootix-revamped-ui')) return;
+
+    const VERSION = '4.1.0';
+    const PROXY_BASE = 'https://damp-leaf-16aa.johnwee.workers.dev';
+    const STORAGE_PIN_KEY = 'kahootix_last_pin_v39';
+    const STORAGE_LANG_KEY = 'kahootix_lang_v40';
+    const STORAGE_HL_KEY = 'kahootix_highlight_h24_v41';
+    const PANIC_STORE_KEY = '__kahootix_PANIC_STATE_V41__';
+    const MAX_SLOTS = 6;
+
+    const I18N = {
+        fr: {
+            hudTitle: 'Réponse(s) possible(s)',
+            hudEmpty: 'Charge un quiz pour voir les réponses ici.',
+            puzzleHint: 'Puzzle : glisser dans cet ordre',
+            sliderAns: (v) => `✓ Réponse : ${v}`,
+            sliderSub: (v, range) => `Curseur cible : ${v}${range}`,
+            sliderMissing: (range) => `Curseur${range} : valeur absente dans le quiz.`,
+            noAns: 'Aucune réponse trouvée pour cette question.',
+            openHint: 'Question ouverte : saisir la réponse',
+            choicePrefix: (n) => `Choix #${n}`,
+            slotLabel: (slot) => `Case ${slot + 1}`,
+            hiddenHint: 'Questions masquées : repère la case surlignée',
+            unmappedHint: 'Position estimée : vérifie visuellement avant de cliquer',
+            panicTitle: 'Urgence : tout couper & masquer (Alt+P)',
+            minTitle: 'Réduire',
+            closeTitle: 'Fermer',
+            restorePill: '🚨 Restaurer kahootix',
+            autoOn: '⚡ AUTO ON',
+            autoOff: '⚡ AUTO OFF',
+            statusIdle: 'En attente d’un PIN, UUID ou nom…',
+            statusPromptInput: 'Saisis un PIN, UUID ou nom.',
+            statusLoadingQuiz: 'Chargement du quiz…',
+            statusQuizLoaded: (n) => `Quiz chargé (${n} Q)`,
+            statusQuizErr: 'Quiz privé ou proxy indisponible.',
+            statusPinLoading: (pin) => `Résolution du PIN ${pin}…`,
+            statusPinErr: 'PIN sans quizId public — essaie Find by Q.',
+            statusSearch: (t) => `Recherche "${t}…"`,
+            statusNoQuiz: 'Aucun quiz trouvé.',
+            statusResults: (n) => `${n} résultat(s).`,
+            statusSearchErr: 'Erreur recherche.',
+            statusHiddenGuard: 'Questions masquées : Find by Q indisponible.',
+            statusReadErr: 'Impossible de lire la question complète.',
+            statusUuidCopied: 'UUID copié.',
+            statusClipErr: 'Presse-papiers refusé.',
+            statusRestored: 'kahootix restauré.',
+            lookupSection: 'Quiz / PIN Lookup',
+            inputPlaceholder: 'PIN, UUID ou mot-clé…',
+            loadBtn: 'Charger',
+            findByQBtn: 'Find by Q',
+            findByQTitle: 'Recopier toute la question active et chercher le quiz',
+            findByQDisabled: 'Questions masquées par l’hôte : utilise le PIN, l’UUID ou le HUD',
+            copyTitle: 'Copier UUID',
+            pasteTitle: 'Coller',
+            hudSection: 'Affichage',
+            highlightLabel: 'Highlight (H24)',
+            sessionSection: 'Session',
+            qLabel: 'Question',
+            pinLabel: 'Game PIN',
+            editBtn: 'Edit',
+            pinNone: 'Aucun',
+            pinCached: (pin) => `${pin} (cache)`,
+            pinPrompt: 'Entre le Game PIN actuel :',
+            pinCopied: (pin) => `PIN ${pin} copié`,
+            noQuestions: 'Aucune question chargée.',
+            noText: '[Sans texte]',
+            noTitle: 'Sans titre',
+            sliderLine: (v) => `✓ Curseur : ${v}`,
+            footer: 'Alt+K : masquer • Alt+P : urgence / restaurer',
+        },
+        en: {
+            hudTitle: 'Possible answer(s)',
+            hudEmpty: 'Load a quiz to see answers here.',
+            puzzleHint: 'Jumble: drag in this order',
+            sliderAns: (v) => `✓ Answer: ${v}`,
+            sliderSub: (v, range) => `Target slider: ${v}${range}`,
+            sliderMissing: (range) => `Slider${range}: missing in quiz data.`,
+            noAns: 'No answer found for this question.',
+            openHint: 'Open-ended: type the answer',
+            choicePrefix: (n) => `Choice #${n}`,
+            slotLabel: (slot) => `Slot ${slot + 1}`,
+            hiddenHint: 'Hidden questions: follow the highlighted slot',
+            unmappedHint: 'Estimated slot: double-check visually before clicking',
+            panicTitle: 'Panic: cut everything & hide (Alt+P)',
+            minTitle: 'Minimize',
+            closeTitle: 'Close',
+            restorePill: '🚨 Restore kahootix',
+            autoOn: '⚡ AUTO ON',
+            autoOff: '⚡ AUTO OFF',
+            statusIdle: 'Waiting for a PIN, UUID, or title…',
+            statusPromptInput: 'Enter a PIN, UUID, or title.',
+            statusLoadingQuiz: 'Loading quiz…',
+            statusQuizLoaded: (n) => `Quiz loaded (${n} Q)`,
+            statusQuizErr: 'Private quiz or proxy unavailable.',
+            statusPinLoading: (pin) => `Resolving PIN ${pin}…`,
+            statusPinErr: 'PIN has no public quizId — try Find by Q.',
+            statusSearch: (t) => `Searching "${t}…"`,
+            statusNoQuiz: 'No quiz found.',
+            statusResults: (n) => `${n} result(s).`,
+            statusSearchErr: 'Search error.',
+            statusHiddenGuard: 'Hidden questions: Find by Q unavailable.',
+            statusReadErr: 'Could not read the full question.',
+            statusUuidCopied: 'UUID copied.',
+            statusClipErr: 'Clipboard access denied.',
+            statusRestored: 'kahootix restored.',
+            lookupSection: 'Quiz / PIN Lookup',
+            inputPlaceholder: 'PIN, UUID, or keyword…',
+            loadBtn: 'Load',
+            findByQBtn: 'Find by Q',
+            findByQTitle: 'Copy active question and search for the quiz',
+            findByQDisabled: 'Questions hidden by host: use PIN, UUID, or HUD',
+            copyTitle: 'Copy UUID',
+            pasteTitle: 'Paste',
+            hudSection: 'Display',
+            highlightLabel: 'Highlight (24/7)',
+            sessionSection: 'Session',
+            qLabel: 'Question',
+            pinLabel: 'Game PIN',
+            editBtn: 'Edit',
+            pinNone: 'None',
+            pinCached: (pin) => `${pin} (cached)`,
+            pinPrompt: 'Enter the current Game PIN:',
+            pinCopied: (pin) => `PIN ${pin} copied`,
+            noQuestions: 'No questions loaded.',
+            noText: '[No text]',
+            noTitle: 'Untitled',
+            sliderLine: (v) => `✓ Slider: ${v}`,
+            footer: 'Alt+K: hide • Alt+P: panic / restore',
+        },
+    };
+
+    // ─── STATE ────────────────────────────────────────────────────────────────
+    let lang = localStorage.getItem(STORAGE_LANG_KEY) === 'en' ? 'en' : 'fr';
+    const t = () => I18N[lang] || I18N.fr;
+
+    let rawQuestionsCache = [];
+    let questions = [];
+    const info = {
+        numQuestions: 0,
+        questionNum: -1,
+        manualOffset: 0,
+    };
+
+    const savedHl = localStorage.getItem(STORAGE_HL_KEY);
+    let showAnswers = savedHl === null ? true : savedHl !== 'false';
+    let lastValidQuizID = null;
+    let lastKnownPin = sessionStorage.getItem(STORAGE_PIN_KEY) || null;
+    let pollInterval = null;
+    let domObserver = null;
+    let lastHudSig = '';
+    let lastHighlightSig = '';
+
+    let autoLoadedPin = null;
+    let autoPinEnabled = true;
+    let autoPinResolvingFor = null;
+    let isMinimized = false;
+    let isHidden = false;
+    let isPanicked = false;
+
+    // ─── NETWORK HOOK ─────────────────────────────────────────────────────────
+    const captureFromText = (txt) => {
+        if (isPanicked || !txt || typeof txt !== 'string') return;
+        const pinMatch = txt.match(/\b(\d{6,9})\b/);
+        if (pinMatch && !lastKnownPin) {
+            lastKnownPin = pinMatch[1];
+            sessionStorage.setItem(STORAGE_PIN_KEY, lastKnownPin);
+        }
+        try {
+            const data = JSON.parse(txt);
+            const qid = data?.quizId || data?.quiz_id || data?.quiz?.uuid;
+            if (qid && isValidGameId(qid) && !lastValidQuizID && autoPinEnabled) {
+                fetchQuizById(qid, true);
+            }
+        } catch {}
+    };
+
+    const origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+        window.fetch = async function (...args) {
+            const res = await origFetch.apply(this, args);
+            try {
+                if (!isPanicked) {
+                    const url = String(args[0]?.url || args[0] || '');
+                    if (url.includes('kahoot.it') && (url.includes('reserve') || url.includes('session') || url.includes('quiz'))) {
+                        res.clone().text().then(captureFromText).catch(() => {});
+                    }
+                }
+            } catch {}
+            return res;
+        };
+    }
+
+    // ─── HELPERS ──────────────────────────────────────────────────────────────
+    const sanitizeInput = (val) => {
+        let s = String(val || '').trim();
+        if (s.startsWith('https//')) s = s.replace('https//', 'https://');
+        if (/^https?:\/\//i.test(s)) {
+            const parts = s.replace(/^https?:\/\//i, '').split('/').filter(Boolean);
+            return parts.pop() || '';
+        }
+        return s;
+    };
+
+    const isValidGameId = (str) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+
+    const isGamePin = (str) => /^\d{4,10}$/.test(String(str || '').trim());
+
+    const isGameRelatedPage = () => {
+        const p = window.location.pathname;
+        return ['/join', '/instructions', '/start', '/getready', '/gameblock', '/answer', '/ranking', '/contentblock']
+            .some((seg) => p.includes(seg));
+    };
+
+    const stripHtml = (html) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = String(html || '');
+        return (tmp.textContent || tmp.innerText || '').replace(/\s+/g, ' ').trim();
+    };
+
+    const normalizeText = (str) =>
+        stripHtml(str)
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+    const normalizeForMatch = (str) =>
+        normalizeText(str)
+            .replace(/[\u2018\u2019\u201b\u0060\u00b4]/g, "'")
+            .replace(/[^a-z0-9'\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+    const findAnswerEl = (idx) => {
+        if (idx < 0 || idx >= MAX_SLOTS) return null;
+        const sel = `[data-functional-selector="answer-${idx}"]`;
+        const raw =
+            document.querySelector(`button${sel}`) ||
+            document.querySelector(`[role="button"]${sel}`) ||
+            document.querySelector(sel);
+        if (!raw) return null;
+        return raw.closest('button, [role="button"]') || raw;
+    };
+
+    function resolveSlotMap(question) {
+        const texts = Array.isArray(question?.choiceTexts) ? question.choiceTexts : [];
+        const map = new Array(texts.length).fill(-1);
+        if (!texts.length) return map;
+
+        const used = new Set();
+        const domTexts = [];
+        for (let slot = 0; slot < MAX_SLOTS; slot++) {
+            const el = findAnswerEl(slot);
+            domTexts.push(el ? normalizeForMatch(el.textContent) : null);
+        }
+
+        for (let ci = 0; ci < texts.length; ci++) {
+            const tNorm = normalizeForMatch(texts[ci]);
+            if (!tNorm) continue;
+            for (let slot = 0; slot < MAX_SLOTS; slot++) {
+                if (used.has(slot) || !domTexts[slot]) continue;
+                if (domTexts[slot] === tNorm) { map[ci] = slot; used.add(slot); break; }
+            }
+        }
+
+        const remaining = [];
+        for (let ci = 0; ci < texts.length; ci++) if (map[ci] === -1) remaining.push(ci);
+        remaining.sort((a, b) => normalizeForMatch(texts[b]).length - normalizeForMatch(texts[a]).length);
+        for (const ci of remaining) {
+            const tNorm = normalizeForMatch(texts[ci]);
+            if (!tNorm || tNorm.length < 3) continue;
+            let best = -1;
+            let bestScore = 0;
+            for (let slot = 0; slot < MAX_SLOTS; slot++) {
+                if (used.has(slot) || !domTexts[slot]) continue;
+                const d = domTexts[slot];
+                if (d.includes(tNorm) || tNorm.includes(d)) {
+                    const score = Math.min(d.length, tNorm.length);
+                    if (score > bestScore) { bestScore = score; best = slot; }
+                }
+            }
+            if (best !== -1) { map[ci] = best; used.add(best); }
+        }
+
+        for (let ci = 0; ci < texts.length; ci++) {
+            if (map[ci] === -1 && ci < MAX_SLOTS && !used.has(ci) && domTexts[ci] !== null) {
+                map[ci] = ci;
+                used.add(ci);
+            }
+        }
+        return map;
+    }
+
+    const slotOf = (slotMap, choiceIdx, fallback = -1) => {
+        const s = slotMap?.[choiceIdx];
+        return Number.isInteger(s) && s >= 0 ? s : fallback;
+    };
+
+    const findKahootSliderInput = () =>
+        document.querySelector('input[type="range"][data-functional-selector*="slider"]') ||
+        document.querySelector('input[type="range"][class*="slider"]') ||
+        document.querySelector('input[type="range"]') ||
+        document.querySelector('[role="slider"]') ||
+        document.querySelector('[aria-valuenow]');
+
+    const findOpenEndedInput = () =>
+        document.querySelector('[data-functional-selector="answer-input"] input') ||
+        document.querySelector('input[data-functional-selector*="answer-input"]') ||
+        document.querySelector('[data-functional-selector="answer-input"]') ||
+        document.querySelector('textarea[data-functional-selector*="answer"]') ||
+        document.querySelector('main input[type="text"]');
+
+    const fetchWithTimeout = async (url, options = {}, timeoutMs = 8000) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            const res = await fetch(url, { ...options, signal: controller.signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return await res.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    // ─── STYLES ───────────────────────────────────────────────────────────────
+    const styleEl = document.createElement('style');
+    styleEl.id = 'kahootix-revamped-styles';
+    styleEl.textContent = `
+        #kahootix-revamped-ui {
+            position: fixed; top: 24px; right: 24px; width: 386px;
+            max-width: calc(100vw - 24px); max-height: calc(100vh - 32px);
+            display: flex; flex-direction: column;
+            background: rgba(15, 18, 28, 0.95);
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 16px;
+            box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62); z-index: 999999;
+            color: #f3f4f6; font-family: "Inter", "Montserrat", system-ui, -apple-system, sans-serif;
+            overflow: hidden; user-select: none;
+        }
+        #kahootix-revamped-ui * { box-sizing: border-box; }
+
+        #kahootix-answer-hud {
+            position: fixed; top: 72px; left: 112px; width: 430px; max-width: calc(100vw - 40px);
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+            padding: 10px 12px; z-index: 999998; color: #f8fafc;
+            font-family: "Inter", system-ui, -apple-system, sans-serif;
+            cursor: grab; user-select: none;
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        #kahootix-answer-hud:active { cursor: grabbing; }
+        .kh-hud-head {
+            display: flex; align-items: center; justify-content: space-between;
+            font-size: 10px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.9px; color: #cbd5e1;
+        }
+        .kh-hud-body {
+            font-size: 13px; font-weight: 700; line-height: 1.35; color: #f8fafc;
+            word-break: break-word; white-space: pre-line;
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        .kh-hud-sub { font-size: 11px; color: #94a3b8; font-weight: 500; }
+        .kh-hud-empty { color: #94a3b8; font-weight: 500; font-size: 12px; }
+
+        /* Grille miroir Kahoot : 2 colonnes, cases alignées aux emplacements */
+        .kh-hud-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+        }
+        .kh-hud-slot {
+            min-height: 54px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(30, 41, 59, 0.65);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 3px;
+            opacity: 0.55;
+        }
+        .kh-hud-slot.is-correct {
+            opacity: 1;
+            background: rgba(248, 250, 252, 0.16);
+            border: 2px solid #ffffff;
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+        }
+        .kh-hud-slot.is-empty {
+            opacity: 0.25;
+            border-style: dashed;
+        }
+        .kh-hud-slot-pos {
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            color: #94a3b8;
+        }
+        .kh-hud-slot.is-correct .kh-hud-slot-pos {
+            color: #ffffff;
+        }
+        .kh-hud-slot-text {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: #e2e8f0;
+            line-height: 1.25;
+        }
+        .kh-hud-slot.is-correct .kh-hud-slot-text {
+            color: #ffffff;
+        }
+
+        .kh-header {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 14px;
+            background: linear-gradient(135deg, rgba(124, 58, 237, 0.34), rgba(14, 165, 233, 0.2));
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            cursor: grab; flex: 0 0 auto;
+        }
+        .kh-header:active { cursor: grabbing; }
+        .kh-title-wrap { display: flex; align-items: center; gap: 8px; }
+        .kh-title { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
+        .kh-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #cbd5e1; }
+        .kh-win-btns { display: flex; gap: 6px; align-items: center; }
+        .kh-lang-btn {
+            height: 28px; padding: 0 8px; border: 1px solid rgba(255,255,255,0.18); border-radius: 8px;
+            background: rgba(255,255,255,0.1); color: #fff; cursor: pointer;
+            font-size: 11px; font-weight: 800; letter-spacing: 0.4px;
+        }
+        .kh-lang-btn:hover { background: rgba(56, 189, 248, 0.28); }
+        .kh-win-btn {
+            width: 28px; height: 28px; border: none; border-radius: 8px;
+            background: rgba(255,255,255,0.09); color: #e5e7eb; cursor: pointer;
+            font-size: 13px; display: grid; place-items: center; transition: background 0.15s ease;
+        }
+        .kh-win-btn:hover { background: rgba(255,255,255,0.2); }
+        .kh-win-btn.panic:hover { background: rgba(245, 158, 11, 0.85); color: #111827; }
+        .kh-win-btn.close:hover { background: rgba(239, 68, 68, 0.85); }
+        #kahootix-restore-pill {
+            position: fixed; bottom: 18px; right: 18px; z-index: 999999;
+            display: none; align-items: center; gap: 7px;
+            padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(245, 158, 11, 0.55);
+            background: rgba(15, 23, 42, 0.94); color: #fde68a;
+            font-family: "Inter", system-ui, sans-serif; font-size: 12px; font-weight: 700;
+            cursor: pointer; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+        }
+        .kh-body {
+            padding: 14px; overflow-y: auto; overflow-x: hidden;
+            display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto;
+        }
+        .kh-body::-webkit-scrollbar { width: 6px; }
+        .kh-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 999px; }
+        .kh-banner {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            padding: 9px 12px; border-radius: 12px; border: 1px solid; font-size: 12px; font-weight: 500;
+            flex: 0 0 auto;
+        }
+        .kh-pill {
+            border: none; border-radius: 999px; padding: 4px 10px;
+            font-size: 11px; font-weight: 700; cursor: pointer; background: #0284c7; color: #fff; white-space: nowrap;
+        }
+        .kh-pill.off { background: #475569; }
+        .kh-card {
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 9px;
+            flex: 0 0 auto;
+        }
+        .kh-section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.9px; color: #94a3b8; }
+        .kh-input {
+            width: 100%; height: 38px; padding: 0 12px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.9); color: #fff; font-size: 13px; outline: none;
+        }
+        .kh-input:focus { border-color: #38bdf8; }
+        .kh-row { display: flex; gap: 7px; align-items: center; }
+        .kh-btn {
+            height: 35px; border: none; border-radius: 10px; background: #2563eb;
+            color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; padding: 0 10px; flex: 1;
+            transition: filter 0.15s ease, opacity 0.15s ease;
+        }
+        .kh-btn:hover:not(:disabled) { filter: brightness(1.12); }
+        .kh-btn:disabled { cursor: not-allowed; }
+        .kh-btn.secondary { background: rgba(255,255,255,0.1); flex: 0 0 36px; padding: 0; font-size: 14px; }
+        .kh-btn.accent { background: rgba(14, 165, 233, 0.22); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; }
+        .kh-mini-btn {
+            border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.08);
+            color: #e5e7eb; border-radius: 7px; padding: 2px 7px; font-size: 11px; cursor: pointer;
+        }
+        .kh-mini-btn:hover { background: rgba(255,255,255,0.18); }
+        .kh-dropdown {
+            background: #0f172a; border: 1px solid rgba(255,255,255,0.14);
+            border-radius: 12px; max-height: 220px; overflow-y: auto; display: none; flex-direction: column;
+        }
+        .kh-toggle {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 9px 11px; border-radius: 10px; background: rgba(255,255,255,0.04); cursor: pointer; font-size: 13px;
+        }
+        .kh-toggle input { accent-color: #22c55e; width: 16px; height: 16px; cursor: pointer; }
+        .kh-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+        .kh-stat {
+            background: rgba(15,23,42,0.75); border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
+        }
+        .kh-stat-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+        .kh-stat span:first-child { color: #94a3b8; font-size: 11px; }
+        .kh-stat-val { font-weight: 700; font-size: 13px; cursor: pointer; }
+        .kh-q-list {
+            display: flex; flex-direction: column; gap: 6px;
+            max-height: 270px; overflow-y: auto; overflow-x: hidden; padding-right: 4px;
+        }
+        .kh-q-list::-webkit-scrollbar { width: 5px; }
+        .kh-q-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 999px; }
+        .kh-q-item {
+            flex: 0 0 auto; border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 10px; background: rgba(15,23,42,0.8); overflow: visible;
+            transition: border-color 0.15s ease;
+        }
+        .kh-q-item.kh-current { border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56,189,248,0.35); }
+        .kh-q-head {
+            display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px;
+            min-height: 36px; height: auto; line-height: 1.35; font-size: 12px;
+            font-weight: 600; cursor: pointer; white-space: normal; word-break: break-word;
+        }
+        .kh-q-head > span:first-child { flex: 0 0 auto; color: #38bdf8; line-height: 1.35; }
+        .kh-q-head > span:last-child {
+            flex: 1 1 auto; min-width: 0; overflow: hidden;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        }
+        .kh-q-item.open .kh-q-head > span:last-child { -webkit-line-clamp: unset; }
+        .kh-q-body {
+            display: none; padding: 8px 11px 10px; border-top: 1px solid rgba(255,255,255,0.08);
+            font-size: 12px; line-height: 1.45; color: #cbd5e1;
+        }
+        .kh-q-item.open .kh-q-body { display: flex; flex-direction: column; gap: 4px; }
+        .kh-ans-ok { color: #f8fafc; font-weight: 700; }
+        .kh-footer { text-align: center; font-size: 11px; color: #64748b; padding-top: 2px; }
+    `;
+    document.head.appendChild(styleEl);
+
+    // ─── UI BUILD ─────────────────────────────────────────────────────────────
+    const root = document.createElement('div');
+    root.id = 'kahootix-revamped-ui';
+
+    const answerHud = document.createElement('div');
+    answerHud.id = 'kahootix-answer-hud';
+    const hudHead = document.createElement('div');
+    hudHead.className = 'kh-hud-head';
+    const hudTitle = document.createElement('span');
+    const hudQTag = document.createElement('span');
+    hudQTag.textContent = '—';
+    hudHead.append(hudTitle, hudQTag);
+    const hudBody = document.createElement('div');
+    hudBody.className = 'kh-hud-body kh-hud-empty';
+    const hudSub = document.createElement('div');
+    hudSub.className = 'kh-hud-sub';
+    hudSub.style.display = 'none';
+    answerHud.append(hudHead, hudBody, hudSub);
+    document.body.appendChild(answerHud);
+
+    const restorePill = document.createElement('button');
+    restorePill.id = 'kahootix-restore-pill';
+    document.body.appendChild(restorePill);
+
+    const header = document.createElement('div');
+    header.className = 'kh-header';
+    header.innerHTML = `
+        <div class="kh-title-wrap">
+            <span class="kh-title">KaHOOTIX</span>
+            <span class="kh-badge">v${VERSION}</span>
+        </div>
+        <div class="kh-win-btns">
+            <button class="kh-lang-btn" id="kh-lang" type="button">FR / EN</button>
+            <button class="kh-win-btn panic" id="kh-panic" type="button">🚨</button>
+            <button class="kh-win-btn" id="kh-min" type="button">─</button>
+            <button class="kh-win-btn close" id="kh-close" type="button">✕</button>
+        </div>
+    `;
+    root.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'kh-body';
+    root.appendChild(body);
+
+    const statusBanner = document.createElement('div');
+    statusBanner.className = 'kh-banner';
+    const statusText = document.createElement('span');
+    const autoPinBtn = document.createElement('button');
+    autoPinBtn.className = 'kh-pill';
+    autoPinBtn.type = 'button';
+    statusBanner.append(statusText, autoPinBtn);
+    body.appendChild(statusBanner);
+
+    let lastStatusTone = 'idle';
+    let lastStatusFn = (d) => d.statusIdle;
+
+    const setStatus = (resolverOrText, tone = 'idle') => {
+        lastStatusTone = tone;
+        lastStatusFn = typeof resolverOrText === 'function' ? resolverOrText : () => resolverOrText;
+        const palette = {
+            idle: { bg: 'rgba(56,189,248,0.12)', border: 'rgba(56,189,248,0.35)', color: '#7dd3fc' },
+            loading: { bg: 'rgba(250,204,21,0.14)', border: 'rgba(250,204,21,0.4)', color: '#fde047' },
+            ok: { bg: 'rgba(34,197,94,0.15)', border: 'rgba(34,197,94,0.45)', color: '#86efac' },
+            err: { bg: 'rgba(239,68,68,0.16)', border: 'rgba(239,68,68,0.45)', color: '#fca5a5' },
+        };
+        const c = palette[tone] || palette.idle;
+        statusBanner.style.background = c.bg;
+        statusBanner.style.borderColor = c.border;
+        statusText.style.color = c.color;
+        statusText.textContent = lastStatusFn(t());
+    };
+
+    const loadCard = document.createElement('div');
+    loadCard.className = 'kh-card';
+    const lookupTitle = document.createElement('div');
+    lookupTitle.className = 'kh-section-title';
+    const inputBox = document.createElement('input');
+    inputBox.className = 'kh-input';
+
+    const rowBtns = document.createElement('div');
+    rowBtns.className = 'kh-row';
+    const enterBtn = document.createElement('button');
+    enterBtn.className = 'kh-btn';
+    enterBtn.type = 'button';
+    const findByQBtn = document.createElement('button');
+    findByQBtn.className = 'kh-btn accent';
+    findByQBtn.type = 'button';
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'kh-btn secondary';
+    copyBtn.type = 'button';
+    copyBtn.textContent = '📋';
+    const pasteBtn = document.createElement('button');
+    pasteBtn.className = 'kh-btn secondary';
+    pasteBtn.type = 'button';
+    pasteBtn.textContent = '📥';
+    rowBtns.append(enterBtn, findByQBtn, copyBtn, pasteBtn);
+
+    const dropdown = document.createElement('div');
+    dropdown.className = 'kh-dropdown';
+    loadCard.append(lookupTitle, inputBox, rowBtns, dropdown);
+    body.appendChild(loadCard);
+
+    const ctrlCard = document.createElement('div');
+    ctrlCard.className = 'kh-card';
+    const hudSectionTitle = document.createElement('div');
+    hudSectionTitle.className = 'kh-section-title';
+    const highlightLbl = document.createElement('label');
+    highlightLbl.className = 'kh-toggle';
+    const highlightSpan = document.createElement('span');
+    const highlightInput = document.createElement('input');
+    highlightInput.type = 'checkbox';
+    highlightInput.checked = showAnswers;
+    highlightInput.addEventListener('change', () => {
+        showAnswers = highlightInput.checked;
+        localStorage.setItem(STORAGE_HL_KEY, String(showAnswers));
+        lastHighlightSig = '';
+        if (showAnswers) highlightAnswers(getCurrentQuestion(), true);
+        else clearKahootHighlights();
+    });
+    highlightLbl.append(highlightSpan, highlightInput);
+    ctrlCard.append(hudSectionTitle, highlightLbl);
+    body.appendChild(ctrlCard);
+
+    const infoCard = document.createElement('div');
+    infoCard.className = 'kh-card';
+    const sessionTitle = document.createElement('div');
+    sessionTitle.className = 'kh-section-title';
+    const stats = document.createElement('div');
+    stats.className = 'kh-stats';
+
+    const qStat = document.createElement('div');
+    qStat.className = 'kh-stat';
+    const qTop = document.createElement('div');
+    qTop.className = 'kh-stat-top';
+    const qLabel = document.createElement('span');
+    const qStepWrap = document.createElement('div');
+    qStepWrap.style.cssText = 'display:flex;gap:3px';
+    const prevQBtn = document.createElement('button');
+    prevQBtn.className = 'kh-mini-btn';
+    prevQBtn.type = 'button';
+    prevQBtn.textContent = '−';
+    const nextQBtn = document.createElement('button');
+    nextQBtn.className = 'kh-mini-btn';
+    nextQBtn.type = 'button';
+    nextQBtn.textContent = '+';
+    qStepWrap.append(prevQBtn, nextQBtn);
+    qTop.append(qLabel, qStepWrap);
+    const qVal = document.createElement('span');
+    qVal.className = 'kh-stat-val';
+    qVal.textContent = '0 / ?';
+    qStat.append(qTop, qVal);
+
+    const pinStat = document.createElement('div');
+    pinStat.className = 'kh-stat';
+    const pinTop = document.createElement('div');
+    pinTop.className = 'kh-stat-top';
+    const pinLabel = document.createElement('span');
+    const pinSetBtn = document.createElement('button');
+    pinSetBtn.className = 'kh-mini-btn';
+    pinSetBtn.type = 'button';
+    pinTop.append(pinLabel, pinSetBtn);
+    const pinVal = document.createElement('span');
+    pinVal.className = 'kh-stat-val';
+    pinStat.append(pinTop, pinVal);
+
+    pinSetBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const manual = prompt(t().pinPrompt, lastKnownPin || '');
+        if (manual && isGamePin(manual)) {
+            lastKnownPin = manual.trim();
+            sessionStorage.setItem(STORAGE_PIN_KEY, lastKnownPin);
+            pinVal.textContent = lastKnownPin;
+            resolveGamePin(lastKnownPin, false);
+        }
+    });
+
+    pinStat.addEventListener('click', () => {
+        if (lastKnownPin && navigator.clipboard) {
+            navigator.clipboard.writeText(lastKnownPin).catch(() => {});
+            setStatus((d) => d.pinCopied(lastKnownPin), 'ok');
+        }
+    });
+
+    stats.append(qStat, pinStat);
+    const qList = document.createElement('div');
+    qList.className = 'kh-q-list';
+    infoCard.append(sessionTitle, stats, qList);
+    body.appendChild(infoCard);
+
+    const footer = document.createElement('div');
+    footer.className = 'kh-footer';
+    body.appendChild(footer);
+
+    document.body.appendChild(root);
+
+    const langBtn = document.getElementById('kh-lang');
+    const panicBtn = document.getElementById('kh-panic');
+    const minBtn = document.getElementById('kh-min');
+    const closeBtn = document.getElementById('kh-close');
+
+    function applyLanguage() {
+        const d = t();
+        langBtn.textContent = lang === 'fr' ? 'EN' : 'FR';
+        panicBtn.title = d.panicTitle;
+        minBtn.title = d.minTitle;
+        closeBtn.title = d.closeTitle;
+        restorePill.textContent = d.restorePill;
+        hudTitle.textContent = d.hudTitle;
+        autoPinBtn.textContent = autoPinEnabled ? d.autoOn : d.autoOff;
+        lookupTitle.textContent = d.lookupSection;
+        inputBox.placeholder = d.inputPlaceholder;
+        enterBtn.textContent = d.loadBtn;
+        findByQBtn.textContent = d.findByQBtn;
+        copyBtn.title = d.copyTitle;
+        pasteBtn.title = d.pasteTitle;
+        hudSectionTitle.textContent = d.hudSection;
+        highlightSpan.textContent = d.highlightLabel;
+        sessionTitle.textContent = d.sessionSection;
+        qLabel.textContent = d.qLabel;
+        pinLabel.textContent = d.pinLabel;
+        pinSetBtn.textContent = d.editBtn;
+        footer.textContent = d.footer;
+        setStatus(lastStatusFn, lastStatusTone);
+        syncFindByQState();
+        renderQuestionsList(rawQuestionsCache);
+        lastHudSig = '';
+        syncQuestionCounterUI();
+    }
+
+    // ─── PANIC / RESTORE ──────────────────────────────────────────────────────
+    function clearKahootHighlights() {
+        for (let i = 0; i < MAX_SLOTS; i++) {
+            const el = findAnswerEl(i);
+            if (el) {
+                el.style.outline = '';
+                el.style.outlineOffset = '';
+                el.style.opacity = '';
+                el.style.filter = '';
+            }
+        }
+        const slider = findKahootSliderInput();
+        if (slider) {
+            slider.style.outline = '';
+            slider.style.outlineOffset = '';
+            slider.style.filter = '';
+        }
+        lastHighlightSig = '';
+    }
+
+    function triggerEmergencyPanic() {
+        isPanicked = true;
+        clearKahootHighlights();
+
+        window[PANIC_STORE_KEY] = {
+            showAnswers,
+            autoPinEnabled,
+            lastValidQuizID,
+            lastKnownPin,
+            isHidden,
+            lang,
+        };
+
+        showAnswers = false;
+        highlightInput.checked = false;
+
+        root.style.display = 'none';
+        answerHud.style.display = 'none';
+        styleEl.disabled = true;
+        restorePill.style.display = 'flex';
+    }
+
+    function restoreFromPanic() {
+        const saved = window[PANIC_STORE_KEY] || {};
+        styleEl.disabled = false;
+        isPanicked = false;
+
+        showAnswers = saved.showAnswers !== undefined ? Boolean(saved.showAnswers) : true;
+        autoPinEnabled = saved.autoPinEnabled !== undefined ? Boolean(saved.autoPinEnabled) : true;
+        isHidden = Boolean(saved.isHidden);
+        if (saved.lang === 'fr' || saved.lang === 'en') {
+            lang = saved.lang;
+            localStorage.setItem(STORAGE_LANG_KEY, lang);
+        }
+        highlightInput.checked = showAnswers;
+        localStorage.setItem(STORAGE_HL_KEY, String(showAnswers));
+
+        restorePill.style.display = 'none';
+        root.style.display = isHidden ? 'none' : 'flex';
+        answerHud.style.display = 'flex';
+        applyLanguage();
+        if (showAnswers) highlightAnswers(getCurrentQuestion(), true);
+        setStatus((d) => d.statusRestored, 'ok');
+    }
+
+    // ─── DETECTION & HUD ──────────────────────────────────────────────────────
+    function hasVisibleQuestionText() {
+        const selectors = [
+            '[data-functional-selector="block-title"]',
+            '[data-functional-selector="question-title"]',
+            '[class*="question-title"]',
+            '[class*="block-title"]',
+        ];
+        return selectors.some((sel) =>
+            Array.from(document.querySelectorAll(sel)).some((el) => {
+                const txt = stripHtml(el.textContent);
+                const rect = el.getBoundingClientRect();
+                return txt.length >= 8 && !/kahoot/i.test(txt) && rect.width > 0 && rect.height > 0;
+            })
+        );
+    }
+
+    function syncFindByQState() {
+        const d = t();
+        const visible = hasVisibleQuestionText();
+        findByQBtn.disabled = !visible;
+        findByQBtn.style.opacity = visible ? '1' : '0.45';
+        findByQBtn.title = visible ? d.findByQTitle : d.findByQDisabled;
+    }
+
+    function detectLiveGamePin() {
+        const selectors = [
+            '[data-functional-selector="game-pin"]',
+            '[data-functional-selector="game-pin-header"]',
+            '[data-functional-selector="game-pin-text"]',
+            '[class*="gamePin"]',
+            '[class*="game-pin"]',
+        ];
+        for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (el) {
+                const digits = (el.textContent || '').replace(/\D/g, '').trim();
+                if (isGamePin(digits)) return digits;
+            }
+        }
+        const pinInput = document.querySelector('input[data-functional-selector="game-pin-input"], input[name="gameId"]');
+        if (pinInput && isGamePin(pinInput.value)) return pinInput.value.trim();
+
+        const urlPin = new URLSearchParams(window.location.search).get('pin');
+        if (urlPin && isGamePin(urlPin)) return urlPin;
+
+        return null;
+    }
+
+    function detectQuestionIndex() {
+        const selectors = [
+            '[data-functional-selector="question-index-counter"]',
+            '[data-functional-selector*="question-index"]',
+            '[class*="question-index"]',
+            '[class*="questionIndex"]',
+            '[data-testid*="question-index"]',
+        ];
+        for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (!el) continue;
+            const txt = (el.textContent || '').trim();
+            const pair = txt.match(/(\d+)\s*(?:\/|of|sur)\s*(\d+)/i);
+            if (pair) {
+                const cur = parseInt(pair[1], 10) - 1;
+                const tot = parseInt(pair[2], 10);
+                if (!Number.isNaN(tot) && tot > 0 && info.numQuestions === 0) info.numQuestions = tot;
+                if (!Number.isNaN(cur) && cur >= 0) return cur;
+            }
+            const single = parseInt(txt.replace(/\D/g, ''), 10);
+            if (!Number.isNaN(single) && single > 0) return single - 1;
+        }
+        return null;
+    }
+
+    function getEffectiveIndex() {
+        const base = info.questionNum >= 0 ? info.questionNum : 0;
+        return Math.max(0, Math.min(Math.max(0, questions.length - 1), base + info.manualOffset));
+    }
+
+    function getCurrentQuestion() {
+        if (!questions.length) return null;
+        return questions[getEffectiveIndex()] || null;
+    }
+
+    function buildKahootSlotGrid(question, slotMap, d) {
+        const slots = Array.from({ length: MAX_SLOTS }, () => ({ text: '', correct: false, present: false }));
+
+        const choiceTexts = Array.isArray(question.choiceTexts) ? question.choiceTexts : [];
+        const correctSet = new Set(Array.isArray(question.answers) ? question.answers : []);
+
+        choiceTexts.forEach((txt, ci) => {
+            const mapped = slotOf(slotMap, ci, ci < MAX_SLOTS ? ci : -1);
+            if (mapped >= 0 && mapped < MAX_SLOTS) {
+                slots[mapped] = {
+                    text: txt || d.choicePrefix(ci + 1),
+                    correct: correctSet.has(ci),
+                    present: true,
+                };
+            }
+        });
+
+        // Si choiceTexts était vide mais answers existe
+        if (!choiceTexts.length && Array.isArray(question.answers)) {
+            question.answers.forEach((ci, idx) => {
+                const s = ci >= 0 && ci < MAX_SLOTS ? ci : idx;
+                if (s < MAX_SLOTS) {
+                    slots[s] = {
+                        text: question.answerTexts?.[idx] || d.choicePrefix(ci + 1),
+                        correct: true,
+                        present: true,
+                    };
+                }
+            });
+        }
+
+        const hasAnySlot6 = Boolean(slots[4].present || slots[5].present);
+        const visibleCount = hasAnySlot6 ? MAX_SLOTS : 4;
+
+        const grid = document.createElement('div');
+        grid.className = 'kh-hud-grid';
+
+        for (let i = 0; i < visibleCount; i++) {
+            const cell = document.createElement('div');
+            const s = slots[i];
+            cell.className = 'kh-hud-slot' + (s.correct ? ' is-correct' : (!s.present ? ' is-empty' : ''));
+
+            const pos = document.createElement('div');
+            pos.className = 'kh-hud-slot-pos';
+            pos.textContent = s.correct ? `✓ ${d.slotLabel(i)}` : d.slotLabel(i);
+
+            const label = document.createElement('div');
+            label.className = 'kh-hud-slot-text';
+            label.textContent = s.present ? s.text : '—';
+
+            cell.append(pos, label);
+            grid.appendChild(cell);
+        }
+
+        return grid;
+    }
+
+    function updateAnswerHud() {
+        const d = t();
+        const q = getCurrentQuestion();
+        const total = info.numQuestions || questions.length || 0;
+        const displayNum = questions.length ? getEffectiveIndex() + 1 : 0;
+        const slotMap = (q && ['quiz', 'multiple_select_quiz'].includes(q.type)) ? resolveSlotMap(q) : null;
+        const sig = JSON.stringify({ lang, displayNum, total, q, slotMap, hiddenQ: !hasVisibleQuestionText() });
+        if (sig === lastHudSig) return;
+        lastHudSig = sig;
+
+        hudQTag.textContent = total ? `${String(displayNum).padStart(2, '0')}/${total}` : '—';
+        hudBody.innerHTML = '';
+
+        if (!q) {
+            hudBody.className = 'kh-hud-body kh-hud-empty';
+            hudBody.textContent = d.hudEmpty;
+            hudSub.style.display = 'none';
+            return;
+        }
+
+        if (q.type === 'jumble' && Array.isArray(q.answerTexts) && q.answerTexts.length > 0) {
+            hudBody.className = 'kh-hud-body';
+            hudBody.textContent = q.answerTexts.map((txt, i) => `${i + 1}. ${txt}`).join('\n');
+            hudSub.textContent = d.puzzleHint;
+            hudSub.style.display = 'block';
+            return;
+        }
+
+        if (q.type === 'slider') {
+            const rangeTxt = (q.sliderMin !== null && q.sliderMax !== null) ? ` (${q.sliderMin}–${q.sliderMax})` : '';
+            if (q.sliderTarget !== null && q.sliderTarget !== undefined) {
+                hudBody.className = 'kh-hud-body';
+                hudBody.textContent = d.sliderAns(q.sliderTarget);
+                hudSub.textContent = d.sliderSub(q.sliderTarget, rangeTxt);
+                hudSub.style.display = 'block';
+            } else {
+                hudBody.className = 'kh-hud-body kh-hud-empty';
+                hudBody.textContent = d.sliderMissing(rangeTxt);
+                hudSub.style.display = 'none';
+            }
+            return;
+        }
+
+        if (q.type === 'open_ended') {
+            const vals = Array.isArray(q.answerTexts) && q.answerTexts.length
+                ? q.answerTexts
+                : (q.answers || []).map(String);
+            hudBody.className = vals.length ? 'kh-hud-body' : 'kh-hud-body kh-hud-empty';
+            hudBody.textContent = vals.length ? vals.map((txt) => `✓ ${txt}`).join('\n') : d.noAns;
+            hudSub.textContent = vals.length ? d.openHint : '';
+            hudSub.style.display = vals.length ? 'block' : 'none';
+            return;
+        }
+
+        if (Array.isArray(q.answers) && q.answers.length > 0 && ['quiz', 'multiple_select_quiz'].includes(q.type)) {
+            hudBody.className = 'kh-hud-body';
+            hudBody.appendChild(buildKahootSlotGrid(q, slotMap, d));
+
+            const hasUnmapped = q.answers.some((ci) => slotOf(slotMap, ci, -1) === -1);
+            if (!hasVisibleQuestionText()) {
+                hudSub.textContent = d.hiddenHint;
+                hudSub.style.display = 'block';
+            } else if (hasUnmapped) {
+                hudSub.textContent = d.unmappedHint;
+                hudSub.style.display = 'block';
+            } else {
+                hudSub.style.display = 'none';
+            }
+            return;
+        }
+
+        if (Array.isArray(q.answerTexts) && q.answerTexts.length > 0) {
+            hudBody.className = 'kh-hud-body';
+            hudBody.textContent = q.answerTexts.map((txt) => `✓ ${txt}`).join('\n');
+            hudSub.style.display = 'none';
+        } else if (Array.isArray(q.answers) && q.answers.length > 0) {
+            hudBody.className = 'kh-hud-body';
+            hudBody.textContent = q.answers.map((a) => `✓ ${typeof a === 'number' ? d.choicePrefix(a + 1) : a}`).join('\n');
+            hudSub.style.display = 'none';
+        } else {
+            hudBody.className = 'kh-hud-body kh-hud-empty';
+            hudBody.textContent = d.noAns;
+            hudSub.style.display = 'none';
+        }
+    }
+
+    function syncQuestionCounterUI() {
+        const base = info.questionNum >= 0 ? info.questionNum + 1 : 0;
+        const displayNum = Math.max(0, Math.min(info.numQuestions || 999, base + info.manualOffset));
+        qVal.textContent = `${displayNum} / ${info.numQuestions || '?'}`;
+
+        Array.from(qList.children).forEach((el, idx) => {
+            el.classList.toggle('kh-current', displayNum > 0 && idx === displayNum - 1);
+        });
+        updateAnswerHud();
+    }
+
+    // ─── DATA FETCHING ────────────────────────────────────────────────────────
+    function extractSliderTarget(q) {
+        const candidates = [
+            q.choices?.[0]?.answer,
+            q.choices?.[0]?.value,
+            q.answer,
+            q.correctAnswer,
+            q.sliderRange?.target,
+            q.sliderRange?.correctAnswer,
+            q.range?.target,
+            q.slider?.value,
+        ];
+        for (const raw of candidates) {
+            if (raw === null || raw === undefined || raw === '') continue;
+            const n = Number(raw);
+            if (!Number.isNaN(n)) return n;
+        }
+        return null;
+    }
+
+    function parseQuestions(questionsJson) {
+        if (!Array.isArray(questionsJson)) return [];
+        return questionsJson.map((q) => {
+            const parsed = {
+                type: q.type,
+                time: Number(q.time) || 20000,
+                answers: [],
+                incorrectAnswers: [],
+                answerTexts: [],
+                choiceTexts: [],
+                sliderMin: q.sliderRange?.min ?? q.range?.min ?? q.slider?.min ?? null,
+                sliderMax: q.sliderRange?.max ?? q.range?.max ?? q.slider?.max ?? null,
+                sliderTarget: null,
+            };
+
+            if (Array.isArray(q.choices)) {
+                parsed.choiceTexts = q.choices.map((c, i) => stripHtml(c?.answer) || `#${i + 1}`);
+            }
+
+            if (['quiz', 'multiple_select_quiz'].includes(q.type) && Array.isArray(q.choices)) {
+                q.choices.forEach((c, i) => {
+                    if (c.correct) {
+                        parsed.answers.push(i);
+                        parsed.answerTexts.push(stripHtml(c.answer) || `#${i + 1}`);
+                    } else {
+                        parsed.incorrectAnswers.push(i);
+                    }
+                });
+            } else if (q.type === 'jumble' && Array.isArray(q.choices)) {
+                parsed.answerTexts = q.choices.map((c, i) => stripHtml(c.answer) || `#${i + 1}`);
+                parsed.answers = q.choices.map((_, i) => i);
+            } else if (q.type === 'open_ended' && Array.isArray(q.choices)) {
+                parsed.answers = q.choices.map((c) => c.answer);
+                parsed.answerTexts = q.choices.map((c) => stripHtml(c.answer) || String(c.answer));
+            } else if (q.type === 'slider') {
+                const numTarget = extractSliderTarget(q);
+                if (numTarget !== null) {
+                    parsed.sliderTarget = numTarget;
+                    parsed.answers = [numTarget];
+                    parsed.answerTexts = [String(numTarget)];
+                }
+            }
+            return parsed;
+        });
+    }
+
+    function renderQuestionsList(rawQuestions) {
+        const d = t();
+        qList.innerHTML = '';
+        if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+            const empty = document.createElement('div');
+            empty.style.cssText = 'color:#94a3b8;font-size:12px;text-align:center;padding:8px';
+            empty.textContent = d.noQuestions;
+            qList.appendChild(empty);
+            return;
+        }
+        rawQuestions.forEach((q, idx) => {
+            const item = document.createElement('div');
+            item.className = 'kh-q-item';
+            const head = document.createElement('div');
+            head.className = 'kh-q-head';
+            const num = document.createElement('span');
+            num.textContent = `#${idx + 1}`;
+            const title = document.createElement('span');
+            title.textContent = stripHtml(q.question) || d.noText;
+            head.append(num, title);
+
+            const qBody = document.createElement('div');
+            qBody.className = 'kh-q-body';
+
+            if (q.type === 'jumble' && Array.isArray(q.choices)) {
+                q.choices.forEach((c, i) => {
+                    const line = document.createElement('div');
+                    line.className = 'kh-ans-ok';
+                    line.textContent = `${i + 1}. ${stripHtml(c.answer) || d.noText}`;
+                    qBody.appendChild(line);
+                });
+            } else if (q.type === 'slider') {
+                const targetV = extractSliderTarget(q) ?? '?';
+                const line = document.createElement('div');
+                line.className = 'kh-ans-ok';
+                line.textContent = d.sliderLine(targetV);
+                qBody.appendChild(line);
+            } else if (Array.isArray(q.choices) && q.choices.length > 0) {
+                q.choices.forEach((c) => {
+                    const line = document.createElement('div');
+                    line.className = c.correct ? 'kh-ans-ok' : '';
+                    line.textContent = `${c.correct ? '✓ ' : '• '}${stripHtml(c.answer) || d.noText}`;
+                    qBody.appendChild(line);
+                });
+            }
+            head.addEventListener('click', () => item.classList.toggle('open'));
+            item.append(head, qBody);
+            qList.appendChild(item);
+        });
+    }
+
+    async function fetchQuizById(quizId, silent = false) {
+        if (!silent) setStatus((d) => d.statusLoadingQuiz, 'loading');
+        try {
+            const data = await fetchWithTimeout(`${PROXY_BASE}/api-proxy/${encodeURIComponent(quizId)}`);
+            const raw = Array.isArray(data.questions) ? data.questions : [];
+            rawQuestionsCache = raw;
+            questions = parseQuestions(raw);
+            info.numQuestions = questions.length;
+            info.manualOffset = 0;
+            lastHudSig = '';
+            lastHighlightSig = '';
+            lastValidQuizID = quizId;
+            if (!silent) inputBox.value = quizId;
+            dropdown.style.display = 'none';
+            renderQuestionsList(raw);
+            syncQuestionCounterUI();
+            if (showAnswers) highlightAnswers(getCurrentQuestion(), true);
+            setStatus((d) => d.statusQuizLoaded(questions.length), 'ok');
+            autoLoadedPin = lastKnownPin;
+        } catch (err) {
+            console.warn('[kahootix] fetchQuizById error:', err);
+            if (!silent) setStatus((d) => d.statusQuizErr, 'err');
+        } finally {
+            autoPinResolvingFor = null;
+        }
+    }
+
+    async function resolveGamePin(pin, silent = false) {
+        if (!silent) setStatus((d) => d.statusPinLoading(pin), 'loading');
+        try {
+            const session = await fetchWithTimeout(
+                `https://kahoot.it/reserve/session/${encodeURIComponent(pin)}/?${Date.now()}`,
+                { credentials: 'omit' }
+            );
+            const quizId = session.quizId || session.quiz_id || session.quiz?.uuid;
+            if (!quizId) throw new Error('quizId absent');
+            await fetchQuizById(quizId, silent);
+        } catch (err) {
+            console.warn('[kahootix] resolveGamePin error:', err);
+            autoPinResolvingFor = null;
+            if (!silent) {
+                setStatus((d) => d.statusPinErr, 'err');
+                searchPublicUUID(pin);
+            }
+        }
+    }
+
+    async function searchPublicUUID(term) {
+        const shortTerm = String(term).slice(0, 32);
+        setStatus((d) => d.statusSearch(shortTerm), 'loading');
+        dropdown.innerHTML = '';
+        try {
+            const data = await fetchWithTimeout(`${PROXY_BASE}/rest/kahoots/?query=${encodeURIComponent(term)}`);
+            const entities = Array.isArray(data.entities) ? data.entities : [];
+            if (!entities.length) {
+                setStatus((d) => d.statusNoQuiz, 'err');
+                dropdown.style.display = 'none';
+                return;
+            }
+            entities.slice(0, 12).forEach((ent) => {
+                const card = ent.card || {};
+                const uuid = card.uuid || card.id;
+                if (!uuid) return;
+                const row = document.createElement('div');
+                row.style.cssText = 'padding:8px 10px;border-bottom:1px solid rgba(255,255,255,0.07);cursor:pointer;font-size:12px;';
+                row.textContent = stripHtml(card.title) || t().noTitle;
+                row.addEventListener('click', () => fetchQuizById(uuid, false));
+                dropdown.appendChild(row);
+            });
+            dropdown.style.display = 'flex';
+            setStatus((d) => d.statusResults(entities.length), 'ok');
+        } catch {
+            setStatus((d) => d.statusSearchErr, 'err');
+        }
+    }
+
+    async function searchByActiveQuestion() {
+        if (!hasVisibleQuestionText()) {
+            return setStatus((d) => d.statusHiddenGuard, 'err');
+        }
+        const selectors = [
+            '[data-functional-selector="block-title"]',
+            '[data-functional-selector="question-title"]',
+            '[class*="question-title"]',
+            '[class*="block-title"]',
+            'main h1',
+            'main h2',
+        ];
+        let fullText = '';
+        for (const sel of selectors) {
+            const matches = Array.from(document.querySelectorAll(sel))
+                .map((el) => stripHtml(el.textContent))
+                .filter((txt) => txt.length >= 8 && !/kahoot/i.test(txt));
+            if (matches.length) {
+                fullText = matches.sort((a, b) => b.length - a.length)[0];
+                break;
+            }
+        }
+        if (!fullText) return setStatus((d) => d.statusReadErr, 'err');
+        inputBox.value = fullText;
+        await searchPublicUUID(fullText);
+    }
+
+    function handleInputChange() {
+        const val = sanitizeInput(inputBox.value);
+        if (!val) return setStatus((d) => d.statusPromptInput, 'idle');
+        if (isGamePin(val)) {
+            lastKnownPin = val;
+            sessionStorage.setItem(STORAGE_PIN_KEY, val);
+            resolveGamePin(val, false);
+        } else if (isValidGameId(val)) {
+            fetchQuizById(val, false);
+        } else {
+            searchPublicUUID(val);
+        }
+    }
+
+    // ─── HIGHLIGHT ENGINE (H24) ───────────────────────────────────────────────
+    function highlightAnswers(question, force = false) {
+        if (!showAnswers || isPanicked) return;
+        if (!question) {
+            clearKahootHighlights();
+            return;
+        }
+        if (question.type === 'slider') {
+            const slider = findKahootSliderInput();
+            if (slider && (force || slider.style.outline !== '4px solid rgb(34, 197, 94)')) {
+                slider.style.outline = '4px solid #22c55e';
+                slider.style.outlineOffset = '2px';
+            }
+            return;
+        }
+        if (question.type === 'jumble' || question.type === 'open_ended') return;
+
+        const slotMap = resolveSlotMap(question);
+        const okSlots = new Set(
+            (question.answers || []).map((ci) => slotOf(slotMap, ci, ci))
+        );
+        const badSlots = new Set(
+            (question.incorrectAnswers || []).map((ci) => slotOf(slotMap, ci, ci))
+        );
+
+        const sig = `${getEffectiveIndex()}|${[...okSlots].join(',')}|${[...badSlots].join(',')}`;
+        let needsApply = force || sig !== lastHighlightSig;
+
+        for (let slot = 0; slot < MAX_SLOTS; slot++) {
+            const el = findAnswerEl(slot);
+            if (!el) continue;
+            if (okSlots.has(slot)) {
+                if (needsApply || el.style.outline !== '4px solid rgb(34, 197, 94)') {
+                    el.style.outline = '4px solid #22c55e';
+                    el.style.outlineOffset = '2px';
+                    el.style.opacity = '1';
+                }
+            } else if (badSlots.has(slot)) {
+                if (needsApply || el.style.opacity !== '0.45') {
+                    el.style.outline = '';
+                    el.style.outlineOffset = '';
+                    el.style.opacity = '0.45';
+                }
+            }
+        }
+        lastHighlightSig = sig;
+    }
+
+    // ─── DRAG HELPER ──────────────────────────────────────────────────────────
+    const makeDraggable = (handle, target) => {
+        let dragging = false, dx = 0, dy = 0;
+        handle.addEventListener('mousedown', (e) => {
+            if (e.target.closest('button')) return;
+            dragging = true;
+            const r = target.getBoundingClientRect();
+            dx = e.clientX - r.left;
+            dy = e.clientY - r.top;
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            target.style.left = `${Math.max(0, Math.min(window.innerWidth - target.offsetWidth, e.clientX - dx))}px`;
+            target.style.top = `${Math.max(0, Math.min(window.innerHeight - target.offsetHeight, e.clientY - dy))}px`;
+            target.style.right = 'auto';
+        });
+        document.addEventListener('mouseup', () => { dragging = false; });
+    };
+
+    makeDraggable(header, root);
+    makeDraggable(answerHud, answerHud);
+
+    // ─── EVENTS ───────────────────────────────────────────────────────────────
+    langBtn.addEventListener('click', () => {
+        lang = lang === 'fr' ? 'en' : 'fr';
+        localStorage.setItem(STORAGE_LANG_KEY, lang);
+        applyLanguage();
+    });
+
+    prevQBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        info.manualOffset -= 1;
+        lastHighlightSig = '';
+        syncQuestionCounterUI();
+        highlightAnswers(getCurrentQuestion(), true);
+    });
+    nextQBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        info.manualOffset += 1;
+        lastHighlightSig = '';
+        syncQuestionCounterUI();
+        highlightAnswers(getCurrentQuestion(), true);
+    });
+    enterBtn.addEventListener('click', handleInputChange);
+    findByQBtn.addEventListener('click', searchByActiveQuestion);
+    inputBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleInputChange(); });
+
+    copyBtn.addEventListener('click', () => {
+        if (lastValidQuizID && navigator.clipboard) {
+            navigator.clipboard.writeText(lastValidQuizID).catch(() => {});
+            setStatus((d) => d.statusUuidCopied, 'ok');
+        }
+    });
+    pasteBtn.addEventListener('click', async () => {
+        try {
+            const txt = (await navigator.clipboard.readText()).trim();
+            if (txt) { inputBox.value = txt; handleInputChange(); }
+        } catch {
+            setStatus((d) => d.statusClipErr, 'err');
+        }
+    });
+
+    autoPinBtn.addEventListener('click', () => {
+        autoPinEnabled = !autoPinEnabled;
+        autoPinBtn.textContent = autoPinEnabled ? t().autoOn : t().autoOff;
+        autoPinBtn.classList.toggle('off', !autoPinEnabled);
+        if (autoPinEnabled) { autoLoadedPin = null; autoPinResolvingFor = null; }
+    });
+
+    panicBtn.addEventListener('click', triggerEmergencyPanic);
+    restorePill.addEventListener('click', restoreFromPanic);
+
+    minBtn.addEventListener('click', () => {
+        isMinimized = !isMinimized;
+        body.style.display = isMinimized ? 'none' : 'flex';
+    });
+    closeBtn.addEventListener('click', () => {
+        if (pollInterval) clearInterval(pollInterval);
+        if (domObserver) domObserver.disconnect();
+        clearKahootHighlights();
+        answerHud.remove();
+        restorePill.remove();
+        root.remove();
+        styleEl.remove();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.altKey && e.key.toLowerCase() === 'p') {
+            if (isPanicked) restoreFromPanic();
+            else triggerEmergencyPanic();
+            return;
+        }
+        if (e.altKey && e.key.toLowerCase() === 'k' && !isPanicked) {
+            isHidden = !isHidden;
+            root.style.display = isHidden ? 'none' : 'flex';
+        }
+    });
+
+    applyLanguage();
+
+    // Re-applique le Highlight H24 dès que Kahoot re-monte les boutons
+    let obsRaf = null;
+    domObserver = new MutationObserver(() => {
+        if (isPanicked || !showAnswers || !questions.length || obsRaf) return;
+        obsRaf = requestAnimationFrame(() => {
+            obsRaf = null;
+            highlightAnswers(getCurrentQuestion(), false);
+            updateAnswerHud();
+        });
+    });
+    domObserver.observe(document.body, { childList: true, subtree: true });
+
+    // ─── POLLING LOOP (350ms) ─────────────────────────────────────────────────
+    pollInterval = setInterval(() => {
+        if (isPanicked || !document.getElementById('kahootix-revamped-ui')) return;
+
+        syncFindByQState();
+
+        const detectedIdx = detectQuestionIndex();
+        if (detectedIdx !== null && detectedIdx !== info.questionNum) {
+            info.questionNum = detectedIdx;
+            info.manualOffset = 0;
+            lastHighlightSig = '';
+        }
+        syncQuestionCounterUI();
+
+        if (showAnswers && questions.length) {
+            highlightAnswers(getCurrentQuestion(), false);
+        }
+
+        const detectedPin = detectLiveGamePin();
+        if (detectedPin) {
+            lastKnownPin = detectedPin;
+            sessionStorage.setItem(STORAGE_PIN_KEY, detectedPin);
+        }
+
+        if (isGameRelatedPage() && lastKnownPin) {
+            pinVal.textContent = lastKnownPin;
+            if (
+                autoPinEnabled &&
+                info.numQuestions === 0 &&
+                lastKnownPin !== autoLoadedPin &&
+                lastKnownPin !== autoPinResolvingFor
+            ) {
+                autoPinResolvingFor = lastKnownPin;
+                resolveGamePin(lastKnownPin, true);
+            }
+        } else {
+            pinVal.textContent = lastKnownPin ? t().pinCached(lastKnownPin) : t().pinNone;
+        }
+    }, 350);
+})();
