@@ -6,12 +6,6 @@ Overlay / assistant de session quiz conçu pour le lookup rapide (PIN, UUID, mot
 
 > Note : outil à usage strictement éducatif, de test ou d'animation. Vérifiez les conditions d'utilisation des plateformes tierces avant toute utilisation en contexte réel.
 
-## Captures d'écran
-
-<!-- Ajoute tes images dans un dossier `assets/` (ou `docs/`) puis décommente/adapte les liens -->
-- Fenêtre principale : `![Fenêtre principale KaHOOTIX](assets/main-window.png)`[cite: 1, 3]
-- HUD flottant 2×2 : `![HUD flottant KaHOOTIX](assets/hud-overlay.png)`[cite: 2, 3]
-
 ## Fonctionnalités
 
 - **Barre du haut** : switch `FR / EN`, bouton **Panique** (`Alt+P`), Réduire (`-`), Fermer (`×`), raccourci `Alt+K` (masquer / réafficher)[cite: 1, 3].
@@ -36,12 +30,6 @@ Quiz session overlay / helper designed for quick lookup (PIN, UUID, keywords), m
 
 > Note: For educational, testing, or presentation purposes only. Check third-party terms of service before any real-world use.
 
-### Screenshots
-
-<!-- Add your screenshots under `assets/` (or `docs/`) and update the paths -->
-- Main window: `![KaHOOTIX Main Window](assets/main-window.png)`[cite: 1, 3]
-- 2×2 Floating HUD: `![KaHOOTIX Floating HUD](assets/hud-overlay.png)`[cite: 2, 3]
-
 ### Features
 
 - **Top bar**: `FR / EN` toggle, **Panic** button (`Alt+P`), Minimize (`-`), Close (`×`), `Alt+K` shortcut (hide / show)[cite: 1, 3].
@@ -58,6 +46,7 @@ Quiz session overlay / helper designed for quick lookup (PIN, UUID, keywords), m
 | `Alt+K` | Hide / show the main window |
 | `Alt+P` | Panic mode (cut and hide everything) |
 
+## Captures/Screenshots
 
 | Vue principale/Main view | HUD flottant/HUD |
 | :---: | :---: |
